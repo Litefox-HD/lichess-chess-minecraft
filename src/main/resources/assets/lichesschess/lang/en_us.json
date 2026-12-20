@@ -1,0 +1,16 @@
+{
+ "item.lichesschess.white_pawn": "White Pawn",
+ "item.lichesschess.white_rook": "White Rook",
+ "item.lichesschess.white_knight": "White Knight",
+ "item.lichesschess.white_bishop": "White Bishop",
+ "item.lichesschess.white_queen": "White Queen",
+ "item.lichesschess.white_king": "White King",
+ "item.lichesschess.black_pawn": "Black Pawn",
+ "item.lichesschess.black_rook": "Black Rook",
+ "item.lichesschess.black_knight": "Black Knight",
+ "item.lichesschess.black_bishop": "Black Bishop",
+ "item.lichesschess.black_queen": "Black Queen",
+ "item.lichesschess.black_king": "Black King",
+ "block.lichesschess.chess_board": "Chess Board",
+ "container.lichesschess.chess": "Chess"
+}

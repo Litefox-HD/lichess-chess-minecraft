@@ -1,0 +1,24 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "misc",
+ "key": {
+  "W": {
+   "item": "minecraft:white_wool"
+  },
+  "B": {
+   "item": "minecraft:black_wool"
+  },
+  "P": {
+   "tag": "minecraft:planks"
+  }
+ },
+ "pattern": [
+  "WBW",
+  "BWB",
+  "PPP"
+ ],
+ "result": {
+  "id": "lichesschess:chess_board",
+  "count": 1
+ }
+}
