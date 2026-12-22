@@ -1,6 +1,6 @@
 package dev.lichesschess;
 
-/** Simple board model for display only. Lichess validates all moves, so no legality checks here. */
+/** A snapshot of a position for display and syncing. All move logic lives in ChessGame. */
 public class ChessBoard {
     private final char[][] b = new char[8][8]; // [rank][file]; uppercase = white, lowercase = black, ' ' = empty
 
@@ -49,32 +49,5 @@ public class ChessBoard {
 
     public char get(int file, int rank) {
         return b[rank][file];
-    }
-
-    /** Applies a UCI move such as e2e4, e1g1 (castling) or e7e8q (promotion). */
-    public void applyUci(String m) {
-        int ff = m.charAt(0) - 'a', fr = m.charAt(1) - '1';
-        int tf = m.charAt(2) - 'a', tr = m.charAt(3) - '1';
-        char p = b[fr][ff];
-        char lower = Character.toLowerCase(p);
-
-        // en passant: pawn moves diagonally onto an empty square
-        if (lower == 'p' && ff != tf && b[tr][tf] == ' ') b[fr][tf] = ' ';
-
-        // castling: king moves two files, move the rook too
-        if (lower == 'k' && Math.abs(tf - ff) == 2) {
-            int rookFrom = tf > ff ? 7 : 0;
-            int rookTo = tf > ff ? 5 : 3;
-            b[fr][rookTo] = b[fr][rookFrom];
-            b[fr][rookFrom] = ' ';
-        }
-
-        b[tr][tf] = p;
-        b[fr][ff] = ' ';
-
-        if (m.length() > 4) {
-            char promo = m.charAt(4);
-            b[tr][tf] = Character.isUpperCase(p) ? Character.toUpperCase(promo) : Character.toLowerCase(promo);
-        }
     }
 }

@@ -6,13 +6,19 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
+import java.util.function.Consumer;
 
 /**
  * Chooses the engine for local bot games: Stockfish if one can be started (path from the config file,
- * or "stockfish" on the PATH), otherwise the built-in engine.
+ * or "stockfish" on the PATH), otherwise the built-in engine. Every fallback is logged.
  */
 public class BotManager {
     private ChessBot bot;
+    private Consumer<String> logger = message -> System.err.println("[lichesschess] " + message);
+
+    public void setLogger(Consumer<String> logger) {
+        this.logger = logger;
+    }
 
     public synchronized ChessBot get(Path configFile) {
         if (bot == null) bot = create(configFile);
@@ -28,14 +34,23 @@ public class BotManager {
 
     private ChessBot create(Path configFile) {
         String path = readConfiguredPath(configFile);
+        boolean configured = !path.isEmpty();
+        String command = configured ? path : "stockfish";
         try {
-            return new StockfishBot(path.isEmpty() ? "stockfish" : path);
-        } catch (Exception e) {
-            return new SimpleBot(); // no Stockfish available
+            ChessBot stockfish = new StockfishBot(command);
+            logger.accept("Using Stockfish (" + command + ") for the local bot.");
+            return stockfish;
+        } catch (IOException e) {
+            logger.accept((configured ? "Could not start the configured Stockfish '" + command + "'" : "No Stockfish found on the PATH")
+                + " (" + e.getMessage() + "). Using the built-in engine instead.");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            logger.accept("Interrupted while starting Stockfish. Using the built-in engine instead.");
         }
+        return new SimpleBot();
     }
 
-    private static String readConfiguredPath(Path configFile) {
+    private String readConfiguredPath(Path configFile) {
         if (configFile == null) return "";
         try {
             if (!Files.exists(configFile)) {
@@ -55,6 +70,7 @@ public class BotManager {
             }
             return props.getProperty("stockfish_path", "").trim();
         } catch (IOException e) {
+            logger.accept("Could not read " + configFile + " (" + e.getMessage() + "). Ignoring the Stockfish setting.");
             return "";
         }
     }

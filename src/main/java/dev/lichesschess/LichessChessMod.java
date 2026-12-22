@@ -3,6 +3,7 @@ package dev.lichesschess;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.logging.LogUtils;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -40,6 +41,8 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
+import org.slf4j.Logger;
+
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
@@ -50,12 +53,14 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import java.util.function.Supplier;
 
 @Mod(LichessChessMod.MOD_ID)
 public class LichessChessMod {
     public static final String MOD_ID = "lichesschess";
     public static LichessChessMod INSTANCE;
+    private static final Logger LOGGER = LogUtils.getLogger();
 
     public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(MOD_ID);
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MOD_ID);
@@ -88,6 +93,9 @@ public class LichessChessMod {
     private final Random random = new Random();
     private final LocalElo elo = new LocalElo();
     private final AvatarStore avatars = new AvatarStore();
+    private final LogSettings logSettings = new LogSettings();
+    private final Map<UUID, Long> lastLogin = new HashMap<>();
+    private static final Pattern TOKEN_FORMAT = Pattern.compile("[A-Za-z0-9_\\-]{8,200}");
     private final BotManager bots = new BotManager();
     private final ExecutorService botExec = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "chess-bot");
@@ -101,6 +109,7 @@ public class LichessChessMod {
 
     public LichessChessMod(IEventBus modBus) {
         INSTANCE = this;
+        bots.setLogger(LOGGER::info);
         BLOCKS.register(modBus);
         ITEMS.register(modBus);
         MENUS.register(modBus);
@@ -127,6 +136,9 @@ public class LichessChessMod {
             Consumer<AvatarPayload> handler = ClientHooks.avatarHandler;
             if (handler != null) handler.accept(payload);
         });
+        registrar.playToServer(LichessTokenPayload.TYPE, LichessTokenPayload.CODEC, (payload, ctx) -> {
+            if (ctx.player() instanceof ServerPlayer sp) onTokenFromClient(sp, payload.token());
+        });
     }
 
     // ---- server events ----
@@ -137,6 +149,7 @@ public class LichessChessMod {
         Path root = server.getWorldPath(LevelResource.ROOT);
         elo.load(root.resolve("lichesschess_ratings.txt"), root.resolve("lichesschess_elo.json"));
         avatars.init(root.resolve("lichesschess_avatars"));
+        logSettings.load(root.resolve("lichesschess_log.txt"));
     }
 
     @SubscribeEvent
@@ -192,8 +205,28 @@ public class LichessChessMod {
         return server == null ? null : server.getPlayerList().getPlayer(id);
     }
 
+    /** An answer or something the player has to know: always shown. */
     private void say(ServerPlayer p, String msg) {
         p.sendSystemMessage(Component.literal("[Chess] " + msg));
+    }
+
+    /** Status messages about the game ("Your move", "Game started", ...): only for players who turned them on. */
+    private void info(ServerPlayer p, String msg) {
+        if (logSettings.isEnabled(p.getUUID())) say(p, msg);
+    }
+
+    /** Messages from Lichess that are always shown; everything else is only shown with /lichess log on. */
+    private static boolean isImportant(String msg) {
+        return msg.startsWith("Lichess:") || msg.startsWith("Login failed") || msg.startsWith("Logged in as")
+            || msg.startsWith("Challenge from") || msg.startsWith("Your opponent offers a draw")
+            || msg.startsWith("Game over") || msg.startsWith("The challenge was canceled")
+            || msg.startsWith("Event stream error") || msg.startsWith("Network error")
+            || msg.endsWith("declined your challenge.");
+    }
+
+    private void setLog(ServerPlayer p, boolean on) {
+        logSettings.set(p.getUUID(), on);
+        say(p, on ? "Game messages in the chat are now on." : "Game messages in the chat are now off.");
     }
 
     private void sendChallengePrompt(ServerPlayer to, String text) {
@@ -424,7 +457,7 @@ public class LichessChessMod {
         sendInfo(p, s);
         sendAvatar(p, s.id);
         broadcast(snap);
-        say(p, "Game started against the bot (level " + level + ", unrated). You play "
+        info(p, "Game started against the bot (level " + level + ", unrated). You play "
             + (white ? "white" : "black") + ". Right-click a chess board to play.");
         scheduleBotMove(g);
         refresh(s);
@@ -435,7 +468,7 @@ public class LichessChessMod {
         if (s.inGame()) {
             say(p, "You're already in a game.");
         } else if (s.client == null || !s.client.isLoggedIn()) {
-            say(p, "Log in to Lichess first with /lichess token <token>.");
+            say(p, "Log in to Lichess first with the button in the chess GUI.");
         } else {
             s.client.challengeAi(level, colorChoice == 1 ? "white" : (colorChoice == 2 ? "black" : "random"));
         }
@@ -453,7 +486,7 @@ public class LichessChessMod {
             try {
                 move = bots.get(config).bestMove(snapshot, level);
             } catch (Exception e) {
-                // the engine failed: a legal move is chosen below
+                LOGGER.warn("The chess bot engine failed, a random legal move is played instead", e);
             }
             String chosen = move;
             srv.execute(() -> applyBotMove(g, chosen, srv));
@@ -504,12 +537,12 @@ public class LichessChessMod {
                 return;
             }
             g.drawOfferedBy = s.id;
-            say(p, "Draw offer sent.");
+            info(p, "Draw offer sent.");
             ServerPlayer opp = player(g.isWhite(s.id) ? g.blackId : g.whiteId);
             if (opp != null) sendDrawPrompt(opp, s.name + " offers a draw.");
         } else if (s.client != null && s.client.hasGame()) {
             s.client.offerDraw();
-            say(p, "Draw offer sent.");
+            info(p, "Draw offer sent.");
         } else {
             say(p, "No active game.");
         }
@@ -527,7 +560,7 @@ public class LichessChessMod {
             finishLocal(g, g.rules.result());
         } else if (s.client != null && s.client.hasGame() && s.client.oppDrawOffer()) {
             s.client.offerDraw(); // "yes" accepts the open offer
-            say(p, "Draw accepted.");
+            info(p, "Draw accepted.");
         } else {
             say(p, "There is no draw offer to accept.");
         }
@@ -542,12 +575,12 @@ public class LichessChessMod {
                 return;
             }
             g.drawOfferedBy = null;
-            say(p, "Draw offer declined.");
+            info(p, "Draw offer declined.");
             ServerPlayer other = player(g.isWhite(s.id) ? g.blackId : g.whiteId);
             if (other != null) say(other, s.name + " declined your draw offer.");
         } else if (s.client != null && s.client.hasGame() && s.client.oppDrawOffer()) {
             s.client.declineDraw();
-            say(p, "Draw offer declined.");
+            info(p, "Draw offer declined.");
         } else {
             say(p, "There is no draw offer to decline.");
         }
@@ -647,7 +680,7 @@ public class LichessChessMod {
         if (s.inGame()) {
             say(p, "You're already in a game.");
         } else if (s.client == null || !s.client.isLoggedIn()) {
-            say(p, "Log in to Lichess first with /lichess token <token>. You can also challenge a player here: /lichess challenge player <name>");
+            say(p, "Log in to Lichess first with the button in the chess GUI. You can also challenge a player here: /lichess challenge player <name>");
         } else {
             s.client.seek(minutes, inc);
         }
@@ -658,7 +691,7 @@ public class LichessChessMod {
         if (s.inGame()) {
             say(p, "You're already in a game.");
         } else if (s.client == null || !s.client.isLoggedIn()) {
-            say(p, "Log in to Lichess first with /lichess token <token>.");
+            say(p, "Log in to Lichess first with the button in the chess GUI.");
         } else {
             s.client.challenge(user, minutes, inc);
         }
@@ -677,7 +710,8 @@ public class LichessChessMod {
             if (p == null) return;
             if (msg.startsWith("Challenge from")) sendChallengePrompt(p, msg);
             else if (msg.startsWith("Your opponent offers a draw")) sendDrawPrompt(p, msg);
-            else say(p, msg);
+            else if (isImportant(msg)) say(p, msg);
+            else info(p, msg);
         });
     }
 
@@ -778,7 +812,7 @@ public class LichessChessMod {
         if (s.hasLocalChallenge()) {
             ServerPlayer ch = player(s.challengerId);
             s.challengerId = null;
-            say(p, "Challenge declined.");
+            info(p, "Challenge declined.");
             if (ch != null) say(ch, s.name + " declined your challenge.");
         } else if (s.hasLichessChallenge()) {
             s.client.declineIncoming();
@@ -786,6 +820,19 @@ public class LichessChessMod {
             say(p, "There is no challenge to decline.");
         }
         refresh(s);
+    }
+
+    /** The token arrives from the "Log in with Lichess" button; it never goes through the chat. */
+    private void onTokenFromClient(ServerPlayer p, String token) {
+        long now = System.currentTimeMillis();
+        Long last = lastLogin.get(p.getUUID());
+        if (last != null && now - last < 3000) return;
+        lastLogin.put(p.getUUID(), now);
+        if (!TOKEN_FORMAT.matcher(token).matches()) {
+            say(p, "The login did not return a valid token.");
+            return;
+        }
+        login(p, token);
     }
 
     // ---- profile pictures and ratings ----
@@ -861,7 +908,10 @@ public class LichessChessMod {
         d.register(Commands.literal("lichess")
             .then(Commands.literal("token")
                 .then(Commands.argument("token", StringArgumentType.word()).executes(c -> {
-                    login(c.getSource().getPlayerOrException(), StringArgumentType.getString(c, "token"));
+                    ServerPlayer p = c.getSource().getPlayerOrException();
+                    login(p, StringArgumentType.getString(c, "token"));
+                    say(p, "Tip: next time use the 'Log in with Lichess' button in the chess GUI. "
+                        + "A token typed into the chat stays in the chat history and the server log.");
                     return 1;
                 })))
             .then(Commands.literal("seek")
@@ -926,6 +976,21 @@ public class LichessChessMod {
                         return 0;
                     }
                     submitMove(p, session(p), uci);
+                    return 1;
+                })))
+            .then(Commands.literal("log")
+                .executes(c -> {
+                    ServerPlayer p = c.getSource().getPlayerOrException();
+                    say(p, "Game messages in the chat are " + (logSettings.isEnabled(p.getUUID()) ? "on" : "off")
+                        + ". Use /lichess log on or /lichess log off.");
+                    return 1;
+                })
+                .then(Commands.literal("on").executes(c -> {
+                    setLog(c.getSource().getPlayerOrException(), true);
+                    return 1;
+                }))
+                .then(Commands.literal("off").executes(c -> {
+                    setLog(c.getSource().getPlayerOrException(), false);
                     return 1;
                 })))
             .then(Commands.literal("draw")

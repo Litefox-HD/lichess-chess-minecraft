@@ -3,11 +3,17 @@
 A craftable chessboard block with a GUI. Play on Lichess, or challenge friends on your Minecraft server or on Lichess.
 Custom 3D piece models, Lichess piece icons in the GUI, drag and drop.
 
-## Setup (Lichess)
-Create a Lichess API token at https://lichess.org/account/oauth/token with these scopes:
-- **Play games with the board API** (board:play)
-- **Create, accept, decline challenges** (challenge:write), needed for challenges
-Then type `/lichess token <token>` once per session. The token is kept in memory only. Every player logs in separately.
+## Logging in to Lichess
+Open the chess GUI, go to the **Lichess** tab and press **Log in with Lichess**. Your browser opens lichess.org, you approve
+the login there and are done: no token has to be created, copied or typed into the chat. The mod asks for the permissions
+"play games with the board API" and "create, accept and decline challenges". The login is kept in memory only, so you press
+the button again after restarting the game. Every player logs in separately.
+(`/lichess token <token>` still works as a fallback, but a token typed into the chat stays in the chat history and server log.)
+
+## Chat messages
+The mod only writes what you must know into the chat (answers to commands, errors, challenges, draw offers, the result of a game).
+Status messages like "Your move" or "Game started" are off by default. `/lichess log on` shows them, `/lichess log off` hides them again.
+The setting is remembered per player.
 
 ## Crafting
 ```
@@ -55,3 +61,8 @@ The board blocks in the world show the game that moved last.
 - The last move is highlighted on the board (start and target square).
 - GUI pieces are the Lichess (cburnett) set rendered at 128x128 with smooth scaling.
 - The chessboard block has a wooden frame with a raised rim; it shows the current position with 3D pieces.
+
+## Tests
+`./gradlew test` runs the JUnit tests in `src/test/java`: move generation (perft on well-known positions), castling,
+en passant, promotion, check/checkmate/stalemate, the draw rules (repetition, fifty moves, insufficient material),
+FEN parsing errors, the built-in bot, Stockfish over UCI (skipped if none is installed), Elo and avatar handling.

@@ -153,7 +153,7 @@ public class LichessClient {
     /** Starts an untimed casual game against Lichess's Stockfish (level 1-8). */
     public void challengeAi(int level, String color) {
         if (username == null) {
-            messages.accept("Log in first with /lichess token <token>.");
+            messages.accept("Log in to Lichess first (button in the chess GUI).");
             return;
         }
         messages.accept("Starting a game against Stockfish level " + level + " on Lichess...");
@@ -162,7 +162,7 @@ public class LichessClient {
 
     public void seek(int minutes, int increment) {
         if (username == null) {
-            messages.accept("Log in first with /lichess token <token>.");
+            messages.accept("Log in to Lichess first (button in the chess GUI).");
             return;
         }
         String form = "rated=false&time=" + minutes + "&increment=" + increment + "&variant=standard&color=random";
@@ -173,7 +173,7 @@ public class LichessClient {
     /** Challenge a Lichess user. Needs the "challenge:write" token scope. */
     public void challenge(String user, int minutes, int increment) {
         if (username == null) {
-            messages.accept("Log in first with /lichess token <token>.");
+            messages.accept("Log in to Lichess first (button in the chess GUI).");
             return;
         }
         String form = "rated=false&clock.limit=" + (minutes * 60) + "&clock.increment=" + increment

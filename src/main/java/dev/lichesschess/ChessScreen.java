@@ -94,7 +94,7 @@ public class ChessScreen extends AbstractContainerScreen<ChessMenu> {
     protected void init() {
         super.init();
         if (!tabChosen) {
-            tab = menu.get(ChessMenu.PHASE) == 0 ? 1 : 0; // not on Lichess: start on the bot tab
+            tab = 0;
             tabChosen = true;
         }
     }
@@ -323,14 +323,20 @@ public class ChessScreen extends AbstractContainerScreen<ChessMenu> {
         } else { // new game
             ws.add(new Widget(x, top + 46, 50, 16, "Lichess", Look.CHIP, true, tab == 0, null, () -> tab = 0));
             ws.add(new Widget(x + 54, top + 46, 50, 16, "Bot", Look.CHIP, true, tab == 1, null, () -> tab = 1));
-            String login = "Log in with /lichess token <token> first";
-            if (tab == 0) {
+            String login = "Log in with Lichess first (Lichess tab)";
+            if (tab == 0 && phase == 0) {
+                boolean busy = ClientLogin.running();
+                ws.add(new Widget(x, top + 82, PW, 20, busy ? "Waiting for browser..." : "Log in with Lichess",
+                    Look.PRIMARY, !busy, false,
+                    "Opens lichess.org in your browser. You approve there, no token is typed into the chat.",
+                    ClientLogin::start));
+            } else if (tab == 0) {
                 String[] labels = {"3+0", "10+0", "15+10"};
                 String[] tips = {"3 minutes", "10 minutes", "15 minutes + 10 seconds per move"};
                 for (int i = 0; i < 3; i++) {
                     int id = 201 + i;
-                    ws.add(new Widget(x + i * 36, top + 82, 32, 16, labels[i], Look.SECONDARY, phase == 1, false,
-                        phase == 1 ? "Casual game, " + tips[i] : login, () -> press(id)));
+                    ws.add(new Widget(x + i * 36, top + 82, 32, 16, labels[i], Look.SECONDARY, true, false,
+                        "Casual game, " + tips[i], () -> press(id)));
                 }
             } else {
                 for (int l = 1; l <= 8; l++) {
@@ -506,11 +512,11 @@ public class ChessScreen extends AbstractContainerScreen<ChessMenu> {
         // side panel: labels of the new game form
         if (phase < 2) {
             if (tab == 0) {
-                g.drawString(font, "Quick game", px, top + 70, C_MUTED, false);
+                g.drawString(font, phase == 0 ? "Lichess account" : "Quick game", px, top + 70, C_MUTED, false);
                 g.drawWordWrap(font, Component.literal(phase == 0
-                        ? "Log in with /lichess token <token> to play on Lichess."
+                        ? "A browser window opens where you approve the login. No token to type."
                         : "Challenge a friend with /lichess challenge."),
-                    px, top + 106, PW, C_MUTED);
+                    px, top + 108, PW, C_MUTED);
             } else {
                 g.drawString(font, "Level", px, top + 70, C_MUTED, false);
                 g.drawString(font, "Play as", px, top + 104, C_MUTED, false);

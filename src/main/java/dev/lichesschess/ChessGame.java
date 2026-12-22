@@ -62,28 +62,18 @@ public final class ChessGame {
     }
 
     private void loadFen(String fen) {
-        String[] parts = fen.trim().split("\\s+");
-        String[] rows = parts[0].split("/");
-        for (int i = 0; i < 8; i++) {
-            int r = 7 - i, f = 0;
-            for (char c : rows[i].toCharArray()) {
-                if (Character.isDigit(c)) {
-                    for (int k = 0; k < c - '0'; k++) b[r][f++] = ' ';
-                } else {
-                    b[r][f++] = c;
-                }
-            }
-        }
-        white = parts[1].equals("w");
-        String cas = parts.length > 2 ? parts[2] : "-";
-        cwK = cas.contains("K");
-        cwQ = cas.contains("Q");
-        cbK = cas.contains("k");
-        cbQ = cas.contains("q");
-        ep = (parts.length > 3 && !parts[3].equals("-")) ? parts[3].charAt(0) - 'a' : -1;
-        half = parts.length > 4 ? Integer.parseInt(parts[4]) : 0;
-        fullmove = parts.length > 5 ? Integer.parseInt(parts[5]) : 1;
+        Fen.Parsed p = Fen.parse(fen); // throws a clear IllegalArgumentException before anything is changed
+        for (int r = 0; r < 8; r++) b[r] = p.board()[r].clone();
+        white = p.whiteToMove();
+        cwK = p.castleWK();
+        cwQ = p.castleWQ();
+        cbK = p.castleBK();
+        cbQ = p.castleBQ();
+        ep = p.epFile();
+        half = p.halfmove();
+        fullmove = p.fullmove();
         result = null;
+        last = null;
         seen.put(key(), 1);
     }
 
@@ -163,30 +153,7 @@ public final class ChessGame {
     }
 
     public String toFen() {
-        StringBuilder sb = new StringBuilder();
-        for (int r = 7; r >= 0; r--) {
-            int empty = 0;
-            for (int f = 0; f < 8; f++) {
-                char c = b[r][f];
-                if (c == ' ') {
-                    empty++;
-                } else {
-                    if (empty > 0) {
-                        sb.append(empty);
-                        empty = 0;
-                    }
-                    sb.append(c);
-                }
-            }
-            if (empty > 0) sb.append(empty);
-            if (r > 0) sb.append('/');
-        }
-        sb.append(white ? " w " : " b ");
-        String cas = (cwK ? "K" : "") + (cwQ ? "Q" : "") + (cbK ? "k" : "") + (cbQ ? "q" : "");
-        sb.append(cas.isEmpty() ? "-" : cas).append(' ');
-        sb.append(ep < 0 ? "-" : "" + (char) ('a' + ep) + (white ? '6' : '3'));
-        sb.append(' ').append(half).append(' ').append(fullmove);
-        return sb.toString();
+        return Fen.format(b, white, cwK, cwQ, cbK, cbQ, ep, half, fullmove);
     }
 
     /** 1 = white won, -1 = black won, 0 = draw or still running. */
@@ -425,11 +392,23 @@ public final class ChessGame {
 
     // ---- game end ----
 
+    /** Identifies a position for the threefold repetition rule: pieces, side to move, castling rights and en passant. */
     private String key() {
         StringBuilder sb = new StringBuilder();
         for (int r = 0; r < 8; r++) for (int f = 0; f < 8; f++) sb.append(b[r][f]);
-        sb.append(white ? 'w' : 'b').append(cwK).append(cwQ).append(cbK).append(cbQ).append(ep);
+        sb.append(white ? 'w' : 'b').append(cwK).append(cwQ).append(cbK).append(cbQ);
+        // The en passant file only counts when a capture is actually possible (FIDE rule), otherwise the same
+        // position reached by a double step and by another route would be counted as different.
+        sb.append(enPassantCapturePossible() ? ep : -1);
         return sb.toString();
+    }
+
+    private boolean enPassantCapturePossible() {
+        if (ep < 0) return false;
+        for (Move m : legalMoves()) {
+            if (Character.toLowerCase(b[m.fr()][m.ff()]) == 'p' && m.ff() != m.tf() && b[m.tr()][m.tf()] == ' ') return true;
+        }
+        return false;
     }
 
     private void evaluate() {
